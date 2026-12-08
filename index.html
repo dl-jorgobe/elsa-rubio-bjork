@@ -56,25 +56,21 @@
   .work .material { display: none; }
   .work:hover img, .work:hover .material, .work.measure .material { display: block; }
 
-  /* Phone: menu at the top, one text at a time, scrolling under the menu. --top = just under the menu.
-     work = one picture at a time straight under the menu, title and material below; a tap shows the next. */
-  .viewer { display: none; }
+  /* Phone: menu at the top, one text at a time. Texts and works scroll the whole screen, past the
+     menu (no cut-off band under it). --top = just under the menu. Works keep the desktop design with
+     the small picture always showing next to the title; what does not fit continues further down. */
   body.phone .menu { top: 24px; transform: translate(-50%, 0); }
   body.phone section:not([data-id="work"]) {
-    top: var(--top) !important; left: 24px !important; right: 24px; bottom: 0;
-    width: auto; max-height: none; white-space: normal;
-    overflow-y: auto; padding-bottom: 24px; scrollbar-width: none;
+    top: 0 !important; left: 0 !important; right: 0; bottom: 0;
+    width: auto; max-height: none; white-space: normal; padding: var(--top) 24px 24px;
+    overflow-y: auto; scrollbar-width: none;
   }
   body.phone section::-webkit-scrollbar { display: none; }
   body.phone section[data-id="cv"] p:not(.head) { padding-left: 1em; text-indent: -1em; }
-  body.phone .work { display: none; }
-  body.phone .viewer.on {
-    display: flex; flex-direction: column;
-    position: fixed; top: var(--top); left: 24px; right: 24px; bottom: 24px;
-    z-index: 8; cursor: pointer;
-  }
-  .viewer img { width: 100%; min-height: 0; max-height: calc(100% - 5em); object-fit: contain; object-position: left top; }
-  .viewer .cap { margin-top: 8px; }
+  body.phone section[data-id="work"].on { pointer-events: auto; overflow-y: auto; scrollbar-width: none; }
+  body.phone .work img { display: block; height: 80px !important; }
+  body.phone .work .material { display: none !important; }
+  body.phone .work.many { cursor: pointer; }
 </style>
 </head>
 <body>
@@ -121,7 +117,6 @@
 
 <section data-id="work"></section>
 
-<div class="viewer"><img alt=""><div class="cap"></div></div>
 
 <script>
   // One entry per work: title (year), material. Clicking a work steps through its images. ratio = width / height.
@@ -196,7 +191,7 @@
   // room, the next seed is tried. Seeded, so the layout is the same on every visit.
   function scatter() {
     if (!column.classList.contains('on')) return;
-    if (phone) return;
+    if (phone) return scatterPhone();
     const pad = 10, edge = 24, step = 12;
     const grow = (r, g) => ({ l: r.l - g, t: r.t - g, r: r.r + g, b: r.b + g });
     const rect = el => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
@@ -275,27 +270,51 @@
   // ---- Phone ----
   const PHONE = matchMedia('(max-width: 700px), (hover: none) and (max-height: 500px)');
   let phone = PHONE.matches;
-  const viewer = document.querySelector('.viewer');
-  // Every picture of every work in one row: a tap steps to the next, after the last back to the first
-  const SLIDES = WORKS.flatMap(w => w.images.map(im => ({ w, im })));
-  let slide = 0;
+  const PIC_PHONE = 80;   // picture height on the phone, px
+  const spacer = document.createElement('div');
+  spacer.style.cssText = 'position:absolute;left:0;width:1px;height:1px';
+  column.appendChild(spacer);
 
-  function showSlide(n) {
-    slide = (n + SLIDES.length) % SLIDES.length;
-    const { w, im } = SLIDES[slide];
-    viewer.querySelector('img').src = im.src;
-    viewer.querySelector('img').alt = w.title;
-    viewer.querySelector('.cap').innerHTML = `<div>${w.title}</div>` + (w.material ? `<div>${w.material}</div>` : '');
-    viewer.classList.add('on');
+  // Title with its picture to the left (bottoms aligned), scattered at random but seeded. The screen
+  // fills first; a work with no free spot left goes further down. Only re-placed when the width
+  // changes, so the layout holds still while the phone's address bar comes and goes.
+  function scatterPhone() {
+    const W = column.clientWidth;
+    if (column.dataset.w == W) return;
+    column.dataset.w = W;
+    const edge = 24, step = 8, gap = 16, top = parseFloat(document.body.style.getPropertyValue('--top'));
+    const hit = (a, b) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
+    const grow = (r, g) => ({ l: r.l - g, t: r.t - g, r: r.r + g, b: r.b + g });
+    let s = 11;
+    const rand = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    const boxes = [];
+    let H = innerHeight - edge;
+    [...column.querySelectorAll('.work')].forEach((el, i) => {
+      el.classList.remove('flip');
+      const w = el.offsetWidth, h = el.offsetHeight;
+      const picW = PIC_PHONE * Math.max(...WORKS[i].images.map(im => im.ratio));
+      const bw = picW + 8 + w, bh = Math.max(PIC_PHONE, h);
+      let B = null;
+      while (!B) {
+        const free = [];
+        for (let x = edge; x === edge || x + bw <= W - edge; x += step)
+          for (let y = top; y + bh <= H; y += step) {
+            const T = { l: x, t: y, r: x + bw, b: y + bh };
+            if (!boxes.some(o => hit(T, grow(o, gap)))) free.push(T);
+          }
+        if (free.length) B = free[Math.floor(rand() * free.length)]; else H += bh;
+      }
+      boxes.push(B);
+      el.style.left = (B.l + picW + 8) + 'px';
+      el.style.top = (B.b - h) + 'px';
+    });
+    spacer.style.top = (Math.max(...boxes.map(b => b.b)) + edge - 1) + 'px';
   }
-  function closeViewer() { viewer.classList.remove('on'); }
-  viewer.addEventListener('click', () => showSlide(slide + 1));
 
   function sync() {
     document.body.classList.toggle('phone', phone);
     document.body.classList.toggle('open', !!document.querySelector('section.on'));
     document.body.style.setProperty('--top', (48 + document.querySelector('.menu').offsetHeight) + 'px');
-    if (!column.classList.contains('on')) closeViewer();
   }
 
   // Desktop: sections stay open as more are clicked. Phone: one at a time.
@@ -305,7 +324,7 @@
     if (phone) document.querySelectorAll('section.on').forEach(o => o.classList.remove('on'));
     s.classList.add('on');
     sync();
-    if (id === 'work') phone ? showSlide(slide) : scatter();
+    if (id === 'work') scatter();
   }
 
   // Each word opens its text; clicking it again closes it
@@ -318,6 +337,7 @@
   // Switching between phone and desktop size: start clean
   PHONE.addEventListener('change', () => {
     phone = PHONE.matches;
+    delete column.dataset.w;
     document.querySelectorAll('section.on').forEach(o => o.classList.remove('on'));
     sync(); layout();
   });
