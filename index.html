@@ -55,6 +55,30 @@
   .work.flip img { right: auto; left: calc(100% + 8px); }
   .work .material { display: none; }
   .work:hover img, .work:hover .material, .work.measure .material { display: block; }
+
+  /* Phone: one text at a time. While one is open the menu sits at the top and the text
+     scrolls under it; closing it sends the menu back to the middle. --top = just under the menu. */
+  .viewer { display: none; }
+  body.phone .menu { transition: top .3s, transform .3s; }
+  body.phone.open .menu { top: 24px; transform: translate(-50%, 0); }
+  body.phone section:not([data-id="work"]) {
+    top: var(--top) !important; left: 24px !important; right: 24px; bottom: 0;
+    width: auto; max-height: none; white-space: normal;
+    overflow-y: auto; padding-bottom: 24px; scrollbar-width: none;
+  }
+  body.phone section::-webkit-scrollbar { display: none; }
+  body.phone section[data-id="cv"] p:not(.head) { padding-left: 1em; text-indent: -1em; }
+  body.phone .work:hover img, body.phone .work:hover .material { display: none; }
+  body.phone .work.many { cursor: pointer; }
+  /* Tapping a title: its picture full width, material under it. Tap the picture for the next one,
+     anywhere else to close. */
+  body.phone .viewer.on {
+    display: flex; flex-direction: column; justify-content: center;
+    position: fixed; top: var(--top); left: 0; right: 0; bottom: 0;
+    padding: 0 24px 24px; background: #fff; z-index: 8;
+  }
+  .viewer img { width: 100%; max-height: calc(100% - 5em); object-fit: contain; object-position: left bottom; }
+  .viewer .cap { margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -100,6 +124,8 @@
 </section>
 
 <section data-id="work"></section>
+
+<div class="viewer"><img alt=""><div class="cap"></div></div>
 
 <script>
   // One entry per work: title (year), material. Clicking a work steps through its images. ratio = width / height.
@@ -160,6 +186,7 @@
     el.innerHTML = `<img><div>${w.title}</div>` + (w.material ? `<div class="material">${w.material}</div>` : '');
     setPic(el.querySelector('img'), w, 0);
     el.addEventListener('click', () => {
+      if (phone) return showViewer(i);
       if (w.images.length < 2) return;
       shown[i] = (shown[i] + 1) % w.images.length;
       setPic(el.querySelector('img'), w, shown[i]);
@@ -174,6 +201,7 @@
   // room, the next seed is tried. Seeded, so the layout is the same on every visit.
   function scatter() {
     if (!column.classList.contains('on')) return;
+    if (phone) return scatterPhone();
     const pad = 10, edge = 24, step = 12;
     const grow = (r, g) => ({ l: r.l - g, t: r.t - g, r: r.r + g, b: r.b + g });
     const rect = el => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
@@ -249,11 +277,81 @@
     });
   }
 
-  // Sections stay open as more are clicked.
+  // ---- Phone ----
+  const PHONE = matchMedia('(max-width: 700px), (hover: none) and (max-height: 500px)');
+  let phone = PHONE.matches;
+  const viewer = document.querySelector('.viewer');
+  let viewing = -1;
+
+  function showViewer(i) {
+    viewing = i;
+    const w = WORKS[i], im = w.images[shown[i]];
+    viewer.querySelector('img').src = im.src;
+    viewer.querySelector('img').alt = w.title;
+    viewer.querySelector('.cap').innerHTML = `<div>${w.title}</div>` + (w.material ? `<div>${w.material}</div>` : '');
+    viewer.classList.add('on');
+  }
+  function closeViewer() { viewing = -1; viewer.classList.remove('on'); }
+  viewer.querySelector('img').addEventListener('click', e => {
+    e.stopPropagation();
+    const w = WORKS[viewing];
+    if (w.images.length < 2) return closeViewer();
+    shown[viewing] = (shown[viewing] + 1) % w.images.length;
+    showViewer(viewing);
+  });
+  viewer.addEventListener('click', closeViewer);
+
+  // Titles only, scattered under the menu (the menu sits at the top while work is open)
+  function scatterPhone() {
+    const edge = 24, step = 8, top = parseFloat(document.body.style.getPropertyValue('--top'));
+    const hit = (a, b) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
+    const grow = (r, g) => ({ l: r.l - g, t: r.t - g, r: r.r + g, b: r.b + g });
+    const els = [...column.querySelectorAll('.work')];
+    const items = els.map(el => ({ el, w: el.offsetWidth, h: el.offsetHeight })).sort((a, b) => b.w - a.w);
+    let best = null;
+    for (const gap of [GAP, 12, 4]) {
+      for (let seed = 11; seed < 11 + 40; seed++) {
+        let s = seed;
+        const rand = () => (s = (s * 16807) % 2147483647) / 2147483647;
+        const placed = []; let missing = 0;
+        for (const it of items) {
+          const free = [];
+          for (let x = edge; x + it.w <= innerWidth - edge; x += step)
+            for (let y = top; y + it.h <= innerHeight - edge; y += step) {
+              const T = { l: x, t: y, r: x + it.w, b: y + it.h };
+              if (!placed.some(p => p && hit(T, grow(p, gap)))) free.push(T);
+            }
+          const T = free.length ? free[Math.floor(rand() * free.length)] : null;
+          if (!T) missing++;
+          placed.push(T);
+        }
+        if (!best || missing < best.missing) best = { missing, placed };
+        if (!missing) break;
+      }
+      if (!best.missing) break;
+    }
+    items.forEach((it, k) => {
+      const T = best.placed[k] || { l: edge, t: top };
+      it.el.style.left = T.l + 'px';
+      it.el.style.top = T.t + 'px';
+      it.el.classList.remove('flip');
+    });
+  }
+
+  function sync() {
+    document.body.classList.toggle('phone', phone);
+    document.body.classList.toggle('open', !!document.querySelector('section.on'));
+    document.body.style.setProperty('--top', (48 + document.querySelector('.menu').offsetHeight) + 'px');
+    if (!column.classList.contains('on')) closeViewer();
+  }
+
+  // Desktop: sections stay open as more are clicked. Phone: one at a time.
   function open(id) {
     const s = document.querySelector(`section[data-id="${id}"]`);
     if (!s || s.classList.contains('on')) return;
+    if (phone) document.querySelectorAll('section.on').forEach(o => o.classList.remove('on'));
     s.classList.add('on');
+    sync();
     if (id === 'work') scatter();
   }
 
@@ -261,8 +359,16 @@
   document.querySelectorAll('.menu > a').forEach(a => a.addEventListener('click', e => {
     e.preventDefault();
     const s = document.querySelector(`section[data-id="${a.dataset.to}"]`);
-    s.classList.contains('on') ? s.classList.remove('on') : open(a.dataset.to);
+    if (s.classList.contains('on')) { s.classList.remove('on'); sync(); } else open(a.dataset.to);
   }));
+
+  // Switching between phone and desktop size: start clean
+  PHONE.addEventListener('change', () => {
+    phone = PHONE.matches;
+    document.querySelectorAll('section.on').forEach(o => o.classList.remove('on'));
+    sync(); layout();
+  });
+  sync();
 
   // About (CV) top left, contact under it, bio at the bottom left: one column of text,
   // so the rest of the page stays free for the works.
