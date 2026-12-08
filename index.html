@@ -38,7 +38,7 @@
   section.on { display: block; }
 
   /* CV (about) top left; bio (the name) at the bottom, left edge on the name;
-     contact above the menu, left edge on "Contact", halfway to the top. Both set by place(). */
+     contact above the menu, left edge on "contact", halfway to the top. Both set by place(). */
   section[data-id="cv"] { top: 24px; left: 24px; width: max-content; white-space: nowrap; max-height: calc(100vh - 48px); overflow-y: auto; scrollbar-width: none; }
   section[data-id="cv"]::-webkit-scrollbar { display: none; }
   section[data-id="cv"] p + p { margin-top: 0; }
@@ -56,11 +56,10 @@
   .work .material { display: none; }
   .work:hover img, .work:hover .material, .work.measure .material { display: block; }
 
-  /* Phone: one text at a time. While one is open the menu sits at the top and the text
-     scrolls under it; closing it sends the menu back to the middle. --top = just under the menu. */
+  /* Phone: menu at the top, one text at a time, scrolling under the menu. --top = just under the menu.
+     work = one picture at a time straight under the menu, title and material below; a tap shows the next. */
   .viewer { display: none; }
-  body.phone .menu { transition: top .3s, transform .3s; }
-  body.phone.open .menu { top: 24px; transform: translate(-50%, 0); }
+  body.phone .menu { top: 24px; transform: translate(-50%, 0); }
   body.phone section:not([data-id="work"]) {
     top: var(--top) !important; left: 24px !important; right: 24px; bottom: 0;
     width: auto; max-height: none; white-space: normal;
@@ -68,23 +67,20 @@
   }
   body.phone section::-webkit-scrollbar { display: none; }
   body.phone section[data-id="cv"] p:not(.head) { padding-left: 1em; text-indent: -1em; }
-  body.phone .work:hover img, body.phone .work:hover .material { display: none; }
-  body.phone .work.many { cursor: pointer; }
-  /* Tapping a title: its picture full width, material under it. Tap the picture for the next one,
-     anywhere else to close. */
+  body.phone .work { display: none; }
   body.phone .viewer.on {
-    display: flex; flex-direction: column; justify-content: center;
-    position: fixed; top: var(--top); left: 0; right: 0; bottom: 0;
-    padding: 0 24px 24px; background: #fff; z-index: 8;
+    display: flex; flex-direction: column;
+    position: fixed; top: var(--top); left: 24px; right: 24px; bottom: 24px;
+    z-index: 8; cursor: pointer;
   }
-  .viewer img { width: 100%; max-height: calc(100% - 5em); object-fit: contain; object-position: left bottom; }
+  .viewer img { width: 100%; min-height: 0; max-height: calc(100% - 5em); object-fit: contain; object-position: left top; }
   .viewer .cap { margin-top: 8px; }
 </style>
 </head>
 <body>
 
 <nav class="menu">
-  <a href="#" data-to="contact">Contact</a>
+  <a href="#" data-to="contact">contact</a>
   <a href="#" data-to="bio">Elsa Rubio Björk</a>
   <a href="#" data-to="cv">about</a>
   <a href="#" data-to="work">work</a>
@@ -186,7 +182,6 @@
     el.innerHTML = `<img><div>${w.title}</div>` + (w.material ? `<div class="material">${w.material}</div>` : '');
     setPic(el.querySelector('img'), w, 0);
     el.addEventListener('click', () => {
-      if (phone) return showViewer(i);
       if (w.images.length < 2) return;
       shown[i] = (shown[i] + 1) % w.images.length;
       setPic(el.querySelector('img'), w, shown[i]);
@@ -201,7 +196,7 @@
   // room, the next seed is tried. Seeded, so the layout is the same on every visit.
   function scatter() {
     if (!column.classList.contains('on')) return;
-    if (phone) return scatterPhone();
+    if (phone) return;
     const pad = 10, edge = 24, step = 12;
     const grow = (r, g) => ({ l: r.l - g, t: r.t - g, r: r.r + g, b: r.b + g });
     const rect = el => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
@@ -281,62 +276,20 @@
   const PHONE = matchMedia('(max-width: 700px), (hover: none) and (max-height: 500px)');
   let phone = PHONE.matches;
   const viewer = document.querySelector('.viewer');
-  let viewing = -1;
+  // Every picture of every work in one row: a tap steps to the next, after the last back to the first
+  const SLIDES = WORKS.flatMap(w => w.images.map(im => ({ w, im })));
+  let slide = 0;
 
-  function showViewer(i) {
-    viewing = i;
-    const w = WORKS[i], im = w.images[shown[i]];
+  function showSlide(n) {
+    slide = (n + SLIDES.length) % SLIDES.length;
+    const { w, im } = SLIDES[slide];
     viewer.querySelector('img').src = im.src;
     viewer.querySelector('img').alt = w.title;
     viewer.querySelector('.cap').innerHTML = `<div>${w.title}</div>` + (w.material ? `<div>${w.material}</div>` : '');
     viewer.classList.add('on');
   }
-  function closeViewer() { viewing = -1; viewer.classList.remove('on'); }
-  viewer.querySelector('img').addEventListener('click', e => {
-    e.stopPropagation();
-    const w = WORKS[viewing];
-    if (w.images.length < 2) return closeViewer();
-    shown[viewing] = (shown[viewing] + 1) % w.images.length;
-    showViewer(viewing);
-  });
-  viewer.addEventListener('click', closeViewer);
-
-  // Titles only, scattered under the menu (the menu sits at the top while work is open)
-  function scatterPhone() {
-    const edge = 24, step = 8, top = parseFloat(document.body.style.getPropertyValue('--top'));
-    const hit = (a, b) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
-    const grow = (r, g) => ({ l: r.l - g, t: r.t - g, r: r.r + g, b: r.b + g });
-    const els = [...column.querySelectorAll('.work')];
-    const items = els.map(el => ({ el, w: el.offsetWidth, h: el.offsetHeight })).sort((a, b) => b.w - a.w);
-    let best = null;
-    for (const gap of [GAP, 12, 4]) {
-      for (let seed = 11; seed < 11 + 40; seed++) {
-        let s = seed;
-        const rand = () => (s = (s * 16807) % 2147483647) / 2147483647;
-        const placed = []; let missing = 0;
-        for (const it of items) {
-          const free = [];
-          for (let x = edge; x + it.w <= innerWidth - edge; x += step)
-            for (let y = top; y + it.h <= innerHeight - edge; y += step) {
-              const T = { l: x, t: y, r: x + it.w, b: y + it.h };
-              if (!placed.some(p => p && hit(T, grow(p, gap)))) free.push(T);
-            }
-          const T = free.length ? free[Math.floor(rand() * free.length)] : null;
-          if (!T) missing++;
-          placed.push(T);
-        }
-        if (!best || missing < best.missing) best = { missing, placed };
-        if (!missing) break;
-      }
-      if (!best.missing) break;
-    }
-    items.forEach((it, k) => {
-      const T = best.placed[k] || { l: edge, t: top };
-      it.el.style.left = T.l + 'px';
-      it.el.style.top = T.t + 'px';
-      it.el.classList.remove('flip');
-    });
-  }
+  function closeViewer() { viewer.classList.remove('on'); }
+  viewer.addEventListener('click', () => showSlide(slide + 1));
 
   function sync() {
     document.body.classList.toggle('phone', phone);
@@ -352,7 +305,7 @@
     if (phone) document.querySelectorAll('section.on').forEach(o => o.classList.remove('on'));
     s.classList.add('on');
     sync();
-    if (id === 'work') scatter();
+    if (id === 'work') phone ? showSlide(slide) : scatter();
   }
 
   // Each word opens its text; clicking it again closes it
