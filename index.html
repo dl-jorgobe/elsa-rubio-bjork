@@ -275,9 +275,11 @@
   spacer.style.cssText = 'position:absolute;left:0;width:1px;height:1px';
   column.appendChild(spacer);
 
-  // Title with its picture to the left (bottoms aligned), scattered at random but seeded. The screen
-  // fills first; a work with no free spot left goes further down. Only re-placed when the width
-  // changes, so the layout holds still while the phone's address bar comes and goes.
+  // Title with its picture beside it (bottoms aligned), the picture on a random side. The works are
+  // spread at random over a page about one and a half times as tall as they need, so they sit
+  // loosely and sometimes side by side; if they do not all fit, the page grows a little and we try
+  // again. Seeded, so the layout is the same on every visit. Only re-placed when the width changes,
+  // so it holds still while the phone's address bar comes and goes.
   function scatterPhone() {
     const W = column.clientWidth;
     if (column.dataset.w == W) return;
@@ -285,30 +287,37 @@
     const edge = 24, step = 8, gap = 16, top = parseFloat(document.body.style.getPropertyValue('--top'));
     const hit = (a, b) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
     const grow = (r, g) => ({ l: r.l - g, t: r.t - g, r: r.r + g, b: r.b + g });
-    let s = 11;
-    const rand = () => (s = (s * 16807) % 2147483647) / 2147483647;
-    const boxes = [];
-    let H = innerHeight - edge;
-    [...column.querySelectorAll('.work')].forEach((el, i) => {
-      el.classList.remove('flip');
+    const items = [...column.querySelectorAll('.work')].map((el, i) => {
       const w = el.offsetWidth, h = el.offsetHeight;
       const picW = PIC_PHONE * Math.max(...WORKS[i].images.map(im => im.ratio));
-      const bw = picW + 8 + w, bh = Math.max(PIC_PHONE, h);
-      let B = null;
-      while (!B) {
+      return { el, w, h, picW, bw: picW + 8 + w, bh: Math.max(PIC_PHONE, h) };
+    });
+    const need = items.reduce((t, it) => t + it.bh + gap, 0);
+    let s = 11, placed = null;
+    for (let k = 1.5; !placed; k += .1) {
+      const rand = () => (s = (s * 16807) % 2147483647) / 2147483647;
+      const H = top + need * k, boxes = [];
+      for (const it of items) {
         const free = [];
-        for (let x = edge; x === edge || x + bw <= W - edge; x += step)
-          for (let y = top; y + bh <= H; y += step) {
-            const T = { l: x, t: y, r: x + bw, b: y + bh };
+        for (let x = edge; x === edge || x + it.bw <= W - edge; x += step)
+          for (let y = top; y + it.bh <= H; y += step) {
+            const T = { l: x, t: y, r: x + it.bw, b: y + it.bh };
             if (!boxes.some(o => hit(T, grow(o, gap)))) free.push(T);
           }
-        if (free.length) B = free[Math.floor(rand() * free.length)]; else H += bh;
+        if (!free.length) break;
+        const B = free[Math.floor(rand() * free.length)];
+        B.flip = rand() < .5;   // picture to the right of the title
+        boxes.push(B);
       }
-      boxes.push(B);
-      el.style.left = (B.l + picW + 8) + 'px';
-      el.style.top = (B.b - h) + 'px';
+      if (boxes.length === items.length) placed = boxes;
+    }
+    items.forEach((it, k) => {
+      const B = placed[k];
+      it.el.classList.toggle('flip', B.flip);
+      it.el.style.left = (B.flip ? B.l : B.l + it.picW + 8) + 'px';
+      it.el.style.top = (B.b - it.h) + 'px';
     });
-    spacer.style.top = (Math.max(...boxes.map(b => b.b)) + edge - 1) + 'px';
+    spacer.style.top = (Math.max(...placed.map(b => b.b)) + edge - 1) + 'px';
   }
 
   function sync() {
